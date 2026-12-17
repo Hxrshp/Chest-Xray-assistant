@@ -6,6 +6,31 @@ from PIL import Image, UnidentifiedImageError
 
 from grayscale import convert_to_grayscale, is_grayscale_image
 
+MIN_DIM = 128
+
+
+def _trim_uniform_borders(rgb_uint8):
+    """Trim uniform black/white letterboxing margins around an X-ray scan."""
+    gray = cv2.cvtColor(rgb_uint8, cv2.COLOR_RGB2GRAY)
+    row_std = gray.std(axis=1)
+    row_mean = gray.mean(axis=1)
+    col_std = gray.std(axis=0)
+    col_mean = gray.mean(axis=0)
+
+    r_idx = np.where((row_std > 6.0) & (row_mean > 8.0) & (row_mean < 247.0))[0]
+    c_idx = np.where((col_std > 6.0) & (col_mean > 8.0) & (col_mean < 247.0))[0]
+    if len(r_idx) == 0 or len(c_idx) == 0:
+        return rgb_uint8, False
+
+    y0, y1 = int(r_idx[0]), int(r_idx[-1]) + 1
+    x0, x1 = int(c_idx[0]), int(c_idx[-1]) + 1
+    h, w = gray.shape
+    if (y1 - y0) < MIN_DIM or (x1 - x0) < MIN_DIM:
+        return rgb_uint8, False
+
+    trimmed = (y0 > 2 or y1 < h - 2 or x0 > 2 or x1 < w - 2)
+    return rgb_uint8[y0:y1, x0:x1], trimmed
+
 
 def _is_multicolor_photo(rgb_uint8):
     """Distinguish multi-color photographs from grayscale or single-tint (e.g. blue-tone) X-rays."""
@@ -133,25 +158,32 @@ def validate_xray(image_source):
         return False, "Unsupported or corrupted image file. Upload a valid PNG or JPG scan.", None
 
     w, h = img.size
-    if w < 224 or h < 224:
-        return False, f"Image is not a valid chest X-ray (resolution {w}x{h} is smaller than 224x224 pixels).", None
+    if w < MIN_DIM or h < MIN_DIM:
+        return False, f"Image is not a valid chest X-ray (resolution {w}x{h} is smaller than {MIN_DIM}x{MIN_DIM} pixels).", None
 
     aspect_ratio = w / float(h)
-    if aspect_ratio < 0.5 or aspect_ratio > 2.0:
+    if aspect_ratio < 0.5 or aspect_ratio > 2.5:
         return False, "Image is not a chest X-ray (proportions do not match a standard chest radiograph).", None
 
     rgb_img = img.convert("RGB")
-    rgb = np.asarray(rgb_img, dtype=np.uint8)
-    if _is_multicolor_photo(rgb):
+    rgb_raw = np.asarray(rgb_img, dtype=np.uint8)
+    rgb_active, was_trimmed = _trim_uniform_borders(rgb_raw)
+    ah, aw = rgb_active.shape[:2]
+    active_ar = aw / float(ah)
+    if active_ar < 0.5 or active_ar > 2.0:
+        return False, "Image is not a chest X-ray (proportions do not match a standard chest radiograph).", None
+
+    if _is_multicolor_photo(rgb_active):
         return False, "Image is not a chest X-ray (multi-color photograph detected). Please upload a chest X-ray.", None
 
-    gray_uint8 = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    gray_uint8 = cv2.cvtColor(rgb_active, cv2.COLOR_RGB2GRAY)
     ok_struct, struct_msg = _has_xray_structure(gray_uint8)
     if not ok_struct:
         return False, struct_msg, None
 
-    was_grayscale = is_grayscale_image(img)
-    gray_rgb_img = convert_to_grayscale(rgb_img)
+    active_pil = Image.fromarray(rgb_active) if was_trimmed else rgb_img
+    was_grayscale = is_grayscale_image(active_pil)
+    gray_rgb_img = convert_to_grayscale(active_pil)
     msg = (
         "Valid grayscale chest X-ray image."
         if was_grayscale
