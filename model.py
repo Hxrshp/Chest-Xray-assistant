@@ -11,6 +11,8 @@ from pytorch_grad_cam import GradCAMPlusPlus
 from pytorch_grad_cam.utils.image import show_cam_on_image
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
 
+from grayscale import convert_to_grayscale
+
 
 class ChestXrayModel:
     def __init__(self, weights_path="weights/best_model.pth", config_path="weights/thresholds.json"):
@@ -41,9 +43,7 @@ class ChestXrayModel:
         ])
 
     def _to_pil_rgb(self, image):
-        if isinstance(image, Image.Image):
-            return image.convert("RGB")
-        return Image.open(image).convert("RGB")
+        return convert_to_grayscale(image)
 
     @torch.no_grad()
     def predict(self, image):

@@ -10,6 +10,7 @@ import streamlit as st
 
 from compare import compare_scans
 from database import DEFAULT_DB, delete_scan, get_all_patients, get_patient_scans, init_db, save_scan
+from grayscale import pil_to_png_bytes
 from model import ChestXrayModel
 from report import generate_comparison_pdf
 from validator import validate_xray
@@ -605,16 +606,20 @@ with tabs[0]:
             "No Patient ID is needed to run an analysis. You can optionally save results locally afterward.",
         )
     else:
-        valid, message, _ = validate_xray(single_bytes)
+        valid, message, gray_img = validate_xray(single_bytes)
         if not valid:
-            banner("Image rejected by validator", message, "danger")
+            banner("Image is not a chest X-ray", message, "danger")
         else:
+            if "converted to grayscale" in message.lower():
+                banner("Tinted X-ray Converted to Grayscale", message, "info")
             if sample_truth:
                 banner("Built-in Ground Truth Loaded", f"Official dataset label for this image: {sample_truth}.", "info")
 
+            analysis_bytes = pil_to_png_bytes(gray_img)
+
             try:
                 with st.spinner("Running DenseNet-121 inference..."):
-                    result = predict_from_bytes(single_bytes)
+                    result = predict_from_bytes(analysis_bytes)
             except Exception as error:
                 st.error(f"Model error: {error}")
                 st.stop()
@@ -669,10 +674,10 @@ with tabs[0]:
             )
 
             with st.spinner(f"Generating Grad-CAM++ map for {friendly(focus_pathology)}..."):
-                heat_png, used_pathology = heatmap_bytes_from_bytes(single_bytes, focus_pathology)
+                heat_png, used_pathology = heatmap_bytes_from_bytes(analysis_bytes, focus_pathology)
 
             img_cols = st.columns(2)
-            img_cols[0].image(single_bytes, caption=f"Original X-ray — {single_name}", width="stretch")
+            img_cols[0].image(analysis_bytes, caption=f"Grayscale X-ray — {single_name}", width="stretch")
             img_cols[1].image(
                 heat_png,
                 caption=f"Grad-CAM++ Focus: {friendly(used_pathology)} ({probs.get(used_pathology, 0.0):.1f}%)",
@@ -766,22 +771,31 @@ with tabs[1]:
             "Upload both an Earlier (before) and Newer (after) chest X-ray, or click 'Load built-in before/after pair' above.",
         )
     else:
-        base_ok, base_msg, _ = validate_xray(base_bytes)
-        follow_ok, follow_msg, _ = validate_xray(follow_bytes)
+        base_ok, base_msg, base_gray = validate_xray(base_bytes)
+        follow_ok, follow_msg, follow_gray = validate_xray(follow_bytes)
 
         if not base_ok:
-            banner("Earlier X-ray rejected", base_msg, "danger")
+            banner("Earlier image is not a chest X-ray", base_msg, "danger")
         if not follow_ok:
-            banner("Newer X-ray rejected", follow_msg, "danger")
+            banner("Newer image is not a chest X-ray", follow_msg, "danger")
 
         if base_ok and follow_ok:
+            if "converted to grayscale" in base_msg.lower() or "converted to grayscale" in follow_msg.lower():
+                banner(
+                    "Tinted X-ray Converted to Grayscale",
+                    "One or both tinted X-rays were automatically converted to grayscale before analysis.",
+                    "info",
+                )
             if pair_truth:
                 banner("Built-in Same-Patient Pair Loaded", pair_truth, "info")
 
+            base_analysis_bytes = pil_to_png_bytes(base_gray)
+            follow_analysis_bytes = pil_to_png_bytes(follow_gray)
+
             try:
                 with st.spinner("Analyzing both X-rays..."):
-                    base_res = predict_from_bytes(base_bytes)
-                    follow_res = predict_from_bytes(follow_bytes)
+                    base_res = predict_from_bytes(base_analysis_bytes)
+                    follow_res = predict_from_bytes(follow_analysis_bytes)
                     rows, summary = compare_scans(base_res["probabilities"], follow_res["probabilities"])
             except Exception as error:
                 st.error(f"Comparison failed: {error}")
@@ -810,10 +824,10 @@ with tabs[1]:
                 follow_target = locked
 
             with st.spinner("Generating Grad-CAM++ overlays..."):
-                base_heat_png, base_used = heatmap_bytes_from_bytes(base_bytes, base_target)
-                follow_heat_png, follow_used = heatmap_bytes_from_bytes(follow_bytes, follow_target)
+                base_heat_png, base_used = heatmap_bytes_from_bytes(base_analysis_bytes, base_target)
+                follow_heat_png, follow_used = heatmap_bytes_from_bytes(follow_analysis_bytes, follow_target)
 
-            view_tabs = st.tabs(["Grad-CAM++ Heat Maps", "Original X-rays"])
+            view_tabs = st.tabs(["Grad-CAM++ Heat Maps", "Grayscale X-rays"])
             with view_tabs[0]:
                 hcols = st.columns(2)
                 hcols[0].image(
@@ -828,8 +842,8 @@ with tabs[1]:
                 )
             with view_tabs[1]:
                 ocols = st.columns(2)
-                ocols[0].image(base_bytes, caption=f"Before — {base_name}", width="stretch")
-                ocols[1].image(follow_bytes, caption=f"After — {follow_name}", width="stretch")
+                ocols[0].image(base_analysis_bytes, caption=f"Before — {base_name}", width="stretch")
+                ocols[1].image(follow_analysis_bytes, caption=f"After — {follow_name}", width="stretch")
 
             section_header(
                 "Changes",

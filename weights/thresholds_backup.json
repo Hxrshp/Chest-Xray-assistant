@@ -1,0 +1,37 @@
+{
+  "labels": [
+    "Atelectasis",
+    "Cardiomegaly",
+    "Consolidation",
+    "Edema",
+    "Effusion",
+    "Emphysema",
+    "Fibrosis",
+    "Hernia",
+    "Infiltration",
+    "Mass",
+    "Nodule",
+    "Pleural_Thickening",
+    "Pneumonia",
+    "Pneumothorax"
+  ],
+  "temperature": 0.8038,
+  "thresholds": {
+    "Atelectasis": 0.5192,
+    "Cardiomegaly": 0.0786,
+    "Consolidation": 0.3209,
+    "Edema": 0.1172,
+    "Effusion": 0.4905,
+    "Emphysema": 0.1309,
+    "Fibrosis": 0.0977,
+    "Hernia": 0.0108,
+    "Infiltration": 0.4649,
+    "Mass": 0.296,
+    "Nodule": 0.4021,
+    "Pleural_Thickening": 0.2089,
+    "Pneumonia": 0.106,
+    "Pneumothorax": 0.2123
+  },
+  "best_val_mean_auc": 0.8345,
+  "test_mean_auc": 0.8057
+}
